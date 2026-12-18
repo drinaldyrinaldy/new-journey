@@ -162,11 +162,12 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         <label>Mata uang akun<select id="sAcct"><option value="IDR">Rupiah (Rp)</option><option value="USD">Dolar ($)</option></select></label>
         <label>Sumber kurs<select id="sFxMode"><option value="manual">Manual, sesuai Exness</option><option value="live">Otomatis (kurs pasar)</option></select></label>
         <label>Kurs USD → IDR (Exness)<input type="number" id="sFx" step="any" inputmode="decimal" placeholder="mis. 16450"></label>
+        <label>Koreksi harga live vs MT5 ($)<input type="number" id="sAdj" step="any" inputmode="decimal" placeholder="0"></label>
         <label>Ukuran kontrak (oz per 1 lot)<input type="number" id="sCon" step="any" inputmode="decimal"></label>
         <label>Minimal trade untuk ranking<input type="number" id="sMin" min="1" step="1" inputmode="numeric"></label>
       </div>
       <label>Daftar reason (satu per baris)<textarea id="sReasons" rows="8"></textarea></label>
-      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis. Untuk akun Rupiah, P&amp;L dihitung dalam dolar lalu dikali kurs USD → IDR. Pakai kurs yang sama dengan Exness: di MT5 lihat simbol <b>USDIDR</b>, atau hitung dari hasil trade terakhir (P&amp;L Rupiah ÷ P&amp;L dolar). <span id="fxLive"></span></p>
+      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis. Untuk akun Rupiah, P&amp;L dihitung dalam dolar lalu dikali kurs USD → IDR. Pakai kurs yang sama dengan Exness: di MT5 lihat simbol <b>USDIDR</b>, atau hitung dari hasil trade terakhir (P&amp;L Rupiah ÷ P&amp;L dolar). <span id="fxLive"></span> Harga live real-time diambil dari kontrak gold XAUUSDT, bisa beda sedikit dari Exness. Kalau selalu beda, isi Koreksi harga, misalnya −0.5 kalau aplikasi selalu 0.5 lebih tinggi dari MT5.</p>
       <div class="acts"><div><button class="btn pri" type="submit">Simpan pengaturan</button></div></div>
     </form>
     <h2>Backup data</h2>
@@ -360,14 +361,33 @@ async function startFirebase(cfg){
 }
 /* ---------- live XAU price (hanya versi hosting sendiri) ---------- */
 let pxTimer=null,pushReg=null;
+/* Harga: tick real-time dari Binance XAUUSDT (perp, disesuaikan ke harga spot),
+   dengan cadangan harga spot xaus.com tiap 30 detik. */
+let ws=null,wsLast=0,lastBin=null,basis=null,lastSpot=null,lastApply=0,lastPend=0,applyT=null;
+const marketOpen=()=>{const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();if(day===6)return false;if(day===0&&h<22)return false;if(day===5&&h>=21)return false;return true};
+const tickFresh=()=>Date.now()-wsLast<20000;
+function applyPx(p,src){
+  if(p==null||!isFinite(p))return;
+  const go=()=>{lastApply=Date.now();applyT=null;
+    if(document.activeElement!==$("curPx")){$("curPx").value=p.toFixed(2);try{localStorage.setItem("nj-px",$("curPx").value)}catch(e){}renderJurnal()}
+    const d=new Date();$("pxNote").textContent=src==="tick"?`· live real-time ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`:`· live ${pad(d.getHours())}:${pad(d.getMinutes())} (per menit)`;$("pxNote").className="up";
+    if(Date.now()-lastPend>3000){lastPend=Date.now();checkPending(p)}};
+  clearTimeout(applyT);const wait=1000-(Date.now()-lastApply);if(wait<=0)go();else applyT=setTimeout(go,wait);
+}
+function startWs(){
+  if(ws||!marketOpen()||!("WebSocket" in window))return;
+  try{ws=new WebSocket("wss://fstream.binance.com/ws/xauusdt@bookTicker");
+    ws.onmessage=e=>{try{const j=JSON.parse(e.data),b=num(j.b),k=num(j.a);if(b==null||k==null)return;const p=(b+k)/2;wsLast=Date.now();lastBin=p;applyPx(p+(num(S.cfg.pxAdj)||0),"tick")}catch(x){}};
+    ws.onclose=()=>{ws=null;setTimeout(startWs,15000)};ws.onerror=()=>{try{ws.close()}catch(x){}};
+  }catch(e){ws=null}
+}
 async function pollPx(){
   try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1&currency=IDR",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
-    const p=num(j?.spot_usd_oz??j?.xau?.price);if(p==null)throw 0;
+    const p=num(j?.spot_usd_oz??j?.xau?.price);if(p==null)throw 0;lastSpot=p;
     const fx=num(j?.fx_rate);if(fx&&fx>1000){liveFx=fx;$("fxLive").textContent=`Kurs pasar saat ini: ${Math.round(fx).toLocaleString("id-ID")}`}
-    if(document.activeElement!==$("curPx")){$("curPx").value=p.toFixed(2);try{localStorage.setItem("nj-px",$("curPx").value)}catch(e){}renderJurnal()}
-    checkPending(p);
-    const d=new Date();$("pxNote").textContent=`· live ${pad(d.getHours())}:${pad(d.getMinutes())}`;$("pxNote").className="up";
-  }catch(e){$("pxNote").textContent="· harga live tidak tersedia";$("pxNote").className="mu"}
+    if(!tickFresh())applyPx(p+(num(S.cfg.pxAdj)||0),"spot");
+  }catch(e){if(!tickFresh()){$("pxNote").textContent="· harga live tidak tersedia";$("pxNote").className="mu"}}
+  startWs();
 }
 /* ---------- pending order: aktif saat harga menyentuh entry ---------- */
 let intra={at:0,pts:[]};const filling=new Set();
@@ -605,12 +625,12 @@ $("flows").addEventListener("click",async e=>{const b=e.target.closest("[data-fd
 /* ---------- settings ---------- */
 function fillSettings(){
   if(document.activeElement?.closest("#setForm"))return;
-  $("sBal").value=S.cfg.balance??"";$("sBalDate").value=S.cfg.balDate||"";$("sAcct").value=S.cfg.acct||"IDR";$("sFx").value=S.cfg.fx??16500;$("sFxMode").value=S.cfg.fxMode||"manual";$("sCon").value=S.cfg.contract??100;$("sMin").value=S.cfg.minN??3;$("sReasons").value=(S.cfg.reasons||[]).join("\n");
+  $("sBal").value=S.cfg.balance??"";$("sBalDate").value=S.cfg.balDate||"";$("sAcct").value=S.cfg.acct||"IDR";$("sFx").value=S.cfg.fx??16500;$("sFxMode").value=S.cfg.fxMode||"manual";$("sAdj").value=S.cfg.pxAdj??"";$("sCon").value=S.cfg.contract??100;$("sMin").value=S.cfg.minN??3;$("sReasons").value=(S.cfg.reasons||[]).join("\n");
 }
 $("setForm").addEventListener("submit",e=>{
   e.preventDefault();
   const rs=$("sReasons").value.split("\n").map(s=>s.trim()).filter(Boolean);
-  Object.assign(S.cfg,{balance:num($("sBal").value)||0,balDate:$("sBalDate").value,acct:$("sAcct").value,fx:num($("sFx").value)||S.cfg.fx||16500,fxMode:$("sFxMode").value,contract:num($("sCon").value)||100,minN:Math.max(1,parseInt($("sMin").value)||3),reasons:rs.length?[...new Set(rs)]:DEF_REASONS.slice()});
+  Object.assign(S.cfg,{balance:num($("sBal").value)||0,balDate:$("sBalDate").value,acct:$("sAcct").value,fx:num($("sFx").value)||S.cfg.fx||16500,fxMode:$("sFxMode").value,pxAdj:num($("sAdj").value)||0,contract:num($("sCon").value)||100,minN:Math.max(1,parseInt($("sMin").value)||3),reasons:rs.length?[...new Set(rs)]:DEF_REASONS.slice()});
   document.activeElement?.blur();saveCfg();fillSettings();toast("Pengaturan disimpan");
 });
 
