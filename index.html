@@ -644,7 +644,7 @@ fromHash();fillSettings();render();
 if(window.FB_CONFIG?.apiKey){
   startPx();startFirebase(window.FB_CONFIG).catch(e=>{setSync("Gagal memuat Firebase");startLocal()});
 }else if(window.claude?.use){
-  setSync("Menyambungkan…");
+  setSync("Menyambungkan…");$("pxNote").innerHTML='· harga live hanya di <a href="https://drinaldyrinaldy.github.io/new-journey/" style="color:var(--ac)">versi github.io</a>';
   window.claude.use("db").then(d=>{if(d){db=d;startDb()}else startLocal()}).catch(startLocal);
 }else startLocal();
 if("serviceWorker" in navigator&&!window.claude&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js").catch(()=>{})}
