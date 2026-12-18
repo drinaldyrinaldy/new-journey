@@ -331,10 +331,20 @@ async function startFirebase(cfg){
       doc:p=>{const[c,id]=p.split("/"),r=dref(c,id);return{set:o=>F.setDoc(r,o),onSnapshot:(n,e)=>F.onSnapshot(r,{includeMetadataChanges:true},s=>n({exists:s.exists(),data:()=>s.data(),metadata:s.metadata}),e)}}
     };
     mode="fb";startDb();
+    pushReg=async()=>{
+      if(!window.FB_VAPID||!canNotify()||Notification.permission!=="granted"||!("serviceWorker" in navigator))return;
+      try{const M=await import(FBU("messaging"));if(!(await M.isSupported()))return;
+        const reg=await navigator.serviceWorker.ready;
+        const tok=await M.getToken(M.getMessaging(app),{vapidKey:window.FB_VAPID,serviceWorkerRegistration:reg});
+        if(tok){await F.setDoc(F.doc(fs,"users",u.uid,"devices",tok),{ua:navigator.userAgent.slice(0,200),updated:new Date().toISOString()});
+          $("notifNote").textContent="Notifikasi aktif, termasuk saat aplikasi ditutup. Pop up muncul saat pending order jadi live.";}
+      }catch(e){console.warn("push",e)}
+    };
+    pushReg();
   });
 }
 /* ---------- live XAU price (hanya versi hosting sendiri) ---------- */
-let pxTimer=null;
+let pxTimer=null,pushReg=null;
 async function pollPx(){
   try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
     const p=num(j?.xau?.price??j?.spot_usd_oz);if(p==null)throw 0;
@@ -374,7 +384,7 @@ function notifUi(){
   if(p==="denied")$("notifNote").textContent="Notifikasi diblokir. Izinkan lewat pengaturan situs di browser (ikon gembok di address bar).";
   else if(p==="granted")$("notifNote").textContent="Notifikasi aktif. Pop up muncul saat pending order jadi live, selama aplikasi terbuka atau berjalan di background.";
 }
-$("notifOn").addEventListener("click",async()=>{try{await Notification.requestPermission()}catch(e){}notifUi()});
+$("notifOn").addEventListener("click",async()=>{try{await Notification.requestPermission()}catch(e){}notifUi();pushReg?.()});
 $("notifTest").addEventListener("click",()=>notify("New Journey","Notifikasi sudah aktif 👍","test"));
 notifUi();
 function startPx(){if(pxTimer)return;pollPx();pxTimer=setInterval(()=>{if(!document.hidden)pollPx()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPx()})}

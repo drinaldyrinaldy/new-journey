@@ -1,0 +1,42 @@
+name: Deploy Firebase (functions, rules, indexes)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "functions/**"
+      - "firestore.rules"
+      - "firestore.indexes.json"
+      - "firebase.json"
+      - ".github/workflows/deploy-firebase.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: firebase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT != '' }}
+    steps:
+      - name: Check secret
+        if: env.HAS_KEY != 'true'
+        run: echo "::notice::Secret FIREBASE_SERVICE_ACCOUNT belum diisi, deploy dilewati."
+      - uses: actions/checkout@v4
+        if: env.HAS_KEY == 'true'
+      - uses: actions/setup-node@v4
+        if: env.HAS_KEY == 'true'
+        with:
+          node-version: 22
+      - run: npm ci
+        if: env.HAS_KEY == 'true'
+        working-directory: functions
+      - uses: google-github-actions/auth@v2
+        if: env.HAS_KEY == 'true'
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+      - name: Deploy
+        if: env.HAS_KEY == 'true'
+        run: npx --yes firebase-tools@16 deploy --only functions,firestore --project new-journey-c6480 --non-interactive --force

@@ -8,3 +8,6 @@ window.FB_CONFIG = {
   messagingSenderId: "194353973715",
   appId: "1:194353973715:web:7ad77f14af57f29d69c726"
 };
+
+// Kunci publik Web Push (Project settings > Cloud Messaging > Web Push certificates).
+window.FB_VAPID = "";
