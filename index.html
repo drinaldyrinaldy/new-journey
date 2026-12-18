@@ -403,7 +403,7 @@ function notifUi(){
 $("notifOn").addEventListener("click",async()=>{try{await Notification.requestPermission()}catch(e){}notifUi();pushReg?.()});
 $("notifTest").addEventListener("click",()=>notify("New Journey","Notifikasi sudah aktif 👍","test"));
 notifUi();
-function startPx(){if(pxTimer)return;pollPx();pxTimer=setInterval(()=>{if(!document.hidden)pollPx()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPx()})}
+function startPx(){if(pxTimer)return;pollPx();pxTimer=setInterval(pollPx,30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPx()})}
 
 /* ---------- calculations ---------- */
 const closed=t=>t.status&&t.status!=="Open";
@@ -434,6 +434,7 @@ const floatPnl=t=>{const px=num($("curPx").value),e=num(t.entry),l=num(t.lot);if
 function renderJurnal(){
   const all=sortedTrades(),st=stats(all);
   const fl=all.map(floatPnl).filter(v=>v!=null),fsum=fl.reduce((a,b)=>a+b,0);
+  document.title=fl.length?`${fsum>0?"▲":fsum<0?"▼":"•"} ${fmt(fsum,1)} · New Journey`:"New Journey";
   const flowsNet=[...S.flows.values()].reduce((a,f)=>a+(f.type==="Withdraw"?-1:1)*(num(f.amount)||0),0);
   const base=(num(S.cfg.balance)||0)+flowsNet;
   $("kpis").innerHTML=kpiHtml([["Saldo",fmt(base+st.pnl)],["Total P&L",fmt(st.pnl,1),cls(st.pnl)],["Win rate",pct(st.wr)],["Posisi",`${st.n} <span class="mu" style="font-size:14px;font-weight:400">· ${st.o} open</span>`],...(fl.length?[["Floating P&L",fmt(fsum,1),cls(fsum)]]:[])]);
