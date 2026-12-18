@@ -44,7 +44,7 @@ h2:first-child{margin-top:4px}
 .chips{display:flex;flex-wrap:wrap;gap:4px;grid-column:1/-1}
 .chip{font-size:12px;padding:2px 8px;border-radius:99px;background:var(--sf2);color:var(--mu)}
 .pill{font-size:12px;padding:2px 8px;border-radius:99px;font-weight:600}
-.p-Open{background:#2c3442;color:#9fb6d6}.p-Profit{background:#22362b;color:var(--up)}.p-Loss{background:#3a2626;color:var(--dn)}.p-BE{background:#2b2f35;color:var(--be)}
+.p-Open{background:#2c3442;color:#9fb6d6}.p-Pending{background:#3a3424;color:var(--ac)}.p-Profit{background:#22362b;color:var(--up)}.p-Loss{background:#3a2626;color:var(--dn)}.p-BE{background:#2b2f35;color:var(--be)}
 .side{font-weight:650}.Buy{color:var(--up)}.Sell{color:var(--dn)}
 .empty{color:var(--mu);background:var(--sf);border-radius:14px;padding:24px;text-align:center}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
@@ -176,6 +176,11 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
       <p class="hint" id="storeNote"></p>
       <button class="btn" id="logout" type="button" hidden style="justify-self:start">Keluar dari akun Google</button>
     </div>
+    <h2>Notifikasi</h2>
+    <div class="card" style="display:grid;gap:10px">
+      <p class="hint" style="margin:0" id="notifNote">Pop up di HP saat pending order tersentuh harga dan berubah jadi live.</p>
+      <div class="acts" style="justify-content:flex-start"><button class="btn" id="notifOn" type="button">Aktifkan notifikasi</button><button class="btn" id="notifTest" type="button">Tes notifikasi</button></div>
+    </div>
   </section>
 </main>
 
@@ -212,6 +217,8 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
       </div>
     </div>
     </div>
+    <div class="cks" id="pendBox"><label><input type="checkbox" id="tPend">Pending order (limit/stop)</label></div>
+    <p class="hint" id="pendHint" style="margin:-6px 0 0">Posisi baru jalan dan floating P&amp;L baru dihitung setelah harga live menyentuh harga entry.</p>
     <div><span class="hint">Reason</span><div class="cks" id="tReasons"></div></div>
     <label>Catatan<textarea id="tNote"></textarea></label>
     <div class="acts">
@@ -332,9 +339,44 @@ async function pollPx(){
   try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
     const p=num(j?.xau?.price??j?.spot_usd_oz);if(p==null)throw 0;
     if(document.activeElement!==$("curPx")){$("curPx").value=p.toFixed(2);try{localStorage.setItem("nj-px",$("curPx").value)}catch(e){}renderJurnal()}
+    checkPending(p);
     const d=new Date();$("pxNote").textContent=`· live ${pad(d.getHours())}:${pad(d.getMinutes())}`;$("pxNote").className="up";
   }catch(e){$("pxNote").textContent="· harga live tidak tersedia";$("pxNote").className="mu"}
 }
+/* ---------- pending order: aktif saat harga menyentuh entry ---------- */
+let intra={at:0,pts:[]};const filling=new Set();
+async function loadIntra(){if(Date.now()-intra.at<240000)return;intra.at=Date.now();
+  try{const r=await fetch("https://xaus.com/api/v1/intraday?hours=168",{cache:"no-store"});const j=await r.json();if(Array.isArray(j?.points))intra.pts=j.points}catch(e){}}
+const pendDir=t=>{const e=num(t.entry),pp=num(t.placePx);if(pp!=null&&pp!==e)return pp>e?"down":"up";return t.side==="Buy"?"down":"up"};
+const touched=(t,px)=>{const e=num(t.entry);return e!=null&&px!=null&&(pendDir(t)==="down"?px<=e:px>=e)};
+async function checkPending(px){
+  if(mode==="local"&&!db&&!window.FB_CONFIG)return;
+  const pend=[...S.trades.values()].filter(t=>t.pending&&t.status==="Open"&&!filling.has(t.id));if(!pend.length)return;
+  await loadIntra();
+  for(const t of pend){
+    const since=(t.placedAt||0)/1000;
+    const hit=touched(t,px)||intra.pts.some(q=>q.t>=since&&touched(t,num(q.p)));
+    if(hit){filling.add(t.id);await put("trades",{...t,pending:false,filledAt:nowLocal(),updated:new Date().toISOString()});filling.delete(t.id);
+      const msg=`${t.side} ${t.lot} lot @ ${t.entry} sudah tersentuh. Posisi sekarang live.`;toast(msg);notify("Pending order jadi live",msg,"fill-"+t.id)}
+  }
+}
+/* ---------- notifikasi ---------- */
+const canNotify=()=>"Notification" in window;
+async function notify(title,body,tag){
+  if(!canNotify()||Notification.permission!=="granted")return;
+  const o={body,tag,icon:"icon-192.png",badge:"icon-192.png",vibrate:[200,100,200],renotify:true};
+  try{const r=await navigator.serviceWorker?.getRegistration();if(r){await r.showNotification(title,o);return}}catch(e){}
+  try{new Notification(title,o)}catch(e){}
+}
+function notifUi(){
+  if(!canNotify()){$("notifNote").textContent="Browser ini tidak mendukung notifikasi.";$("notifOn").hidden=$("notifTest").hidden=true;return}
+  const p=Notification.permission;$("notifOn").hidden=p==="granted";$("notifTest").hidden=p!=="granted";
+  if(p==="denied")$("notifNote").textContent="Notifikasi diblokir. Izinkan lewat pengaturan situs di browser (ikon gembok di address bar).";
+  else if(p==="granted")$("notifNote").textContent="Notifikasi aktif. Pop up muncul saat pending order jadi live, selama aplikasi terbuka atau berjalan di background.";
+}
+$("notifOn").addEventListener("click",async()=>{try{await Notification.requestPermission()}catch(e){}notifUi()});
+$("notifTest").addEventListener("click",()=>notify("New Journey","Notifikasi sudah aktif 👍","test"));
+notifUi();
 function startPx(){if(pxTimer)return;pollPx();pxTimer=setInterval(()=>{if(!document.hidden)pollPx()},30000);document.addEventListener("visibilitychange",()=>{if(!document.hidden)pollPx()})}
 
 /* ---------- calculations ---------- */
@@ -360,7 +402,7 @@ function equitySeries(){
 /* ---------- render ---------- */
 function kpiHtml(items){return items.map(([k,v,c])=>`<div class="kpi"><small>${k}</small><b class="${c||""}">${v}</b></div>`).join("")}
 function render(){renderJurnal();renderReason();renderBulanan()}
-const floatPnl=t=>{const px=num($("curPx").value),e=num(t.entry),l=num(t.lot);if(px==null||e==null||l==null||t.status!=="Open")return null;return (px-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1)};
+const floatPnl=t=>{const px=num($("curPx").value),e=num(t.entry),l=num(t.lot);if(px==null||e==null||l==null||t.status!=="Open"||t.pending)return null;return (px-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1)};
 function renderJurnal(){
   const all=sortedTrades(),st=stats(all);
   const fl=all.map(floatPnl).filter(v=>v!=null),fsum=fl.reduce((a,b)=>a+b,0);
@@ -377,11 +419,11 @@ function renderJurnal(){
     const p=num(t.pnl),fp=floatPnl(t),d=t.time?new Date(t.time):null;
     const ds=d&&!isNaN(d)?`${pad(d.getDate())} ${BULAN[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`:"";
     return `<div class="tr" tabindex="0" data-id="${esc(t.id)}">
-      <div class="l1"><span class="side ${t.side==="Sell"?"Sell":"Buy"}">${esc(t.side)}</span><span>${esc(t.lot)} lot</span><span class="pill p-${esc(t.status||"Open")}">${esc(t.status||"Open")}</span></div>
-      <div class="pnl ${t.status==="Open"?"mu":cls(p)}">${t.status==="Open"?(fp!=null?`<span class="${cls(fp)}">${fmt(fp,1)}</span><div class="hint" style="font-weight:400">floating</div>`:"–"):fmt(p,1)}</div>
+      <div class="l1"><span class="side ${t.side==="Sell"?"Sell":"Buy"}">${esc(t.side)}</span><span>${esc(t.lot)} lot</span>${t.pending&&t.status==="Open"?`<span class="pill p-Pending">Pending</span>`:`<span class="pill p-${esc(t.status||"Open")}">${esc(t.status||"Open")}</span>`}</div>
+      <div class="pnl ${t.status==="Open"?"mu":cls(p)}">${t.status==="Open"?(t.pending?`<span class="hint" style="font-weight:400">menunggu ${esc(t.entry)}</span>`:fp!=null?`<span class="${cls(fp)}">${fmt(fp,1)}</span><div class="hint" style="font-weight:400">floating</div>`:"–"):fmt(p,1)}</div>
       <div class="meta">${esc(ds)}</div><div class="meta" style="text-align:right">${esc(t.entry)} → ${t.exit!=null&&t.exit!==""?esc(t.exit):"…"}</div>
       ${(t.reasons||[]).length?`<div class="chips">${t.reasons.map(r=>`<span class="chip">${esc(r)}</span>`).join("")}</div>`:""}
-      ${t.status==="Open"?`<div class="quick"><button type="button" data-q="Profit">Close: Profit</button><button type="button" data-q="Loss">Close: Loss</button><button type="button" data-q="BE">BE</button></div>`:""}
+      ${t.status==="Open"&&t.pending?`<div class="quick"><button type="button" data-q="Fill">Sudah terisi</button><button type="button" data-q="Cancel">Batalkan order</button></div>`:t.status==="Open"?`<div class="quick"><button type="button" data-q="Profit">Close: Profit</button><button type="button" data-q="Loss">Close: Loss</button><button type="button" data-q="BE">BE</button></div>`:""}
     </div>`}).join(""):`<div class="empty">${S.trades.size?"Tidak ada posisi untuk filter ini.":"Belum ada posisi. Tekan <b>+ Posisi</b> untuk mencatat trade pertama."}</div>`;
 }
 function comboHtml(list,metric){
@@ -468,6 +510,7 @@ function openForm(t){
   ({Open:$("sO"),Profit:$("sP"),Loss:$("sL"),BE:$("sB")})[t?.status||"Open"].checked=true;
   reasonBoxes(t?.reasons||[]);$("tNote").value=t?.note||"";$("tDel").hidden=!t;
   $("closeBox").style.display=t&&t.status!=="Open"?"grid":"none";
+  $("tPend").checked=false;$("pendBox").hidden=$("pendHint").hidden=!!t;
   $("dlg").showModal();
 }
 function autoPnl(){
@@ -483,7 +526,8 @@ $("tPnl").addEventListener("input",()=>{pnlManual=$("tPnl").value!=="";autoStatu
 $("tCancel").addEventListener("click",()=>$("dlg").close());
 $("tf").addEventListener("submit",e=>{
   e.preventDefault();
-  const t={id:editing?.id||uid(),time:$("tTime").value,side:$("tSell").checked?"Sell":"Buy",entry:num($("tEntry").value),exit:num($("tExit").value),lot:num($("tLot").value),pnl:num($("tPnl").value),
+  const pend=!editing&&$("tPend").checked;
+  const t={...(editing||{}),...(pend?{pending:true,placePx:num($("curPx").value),placedAt:Date.now()}:{}),id:editing?.id||uid(),time:$("tTime").value,side:$("tSell").checked?"Sell":"Buy",entry:num($("tEntry").value),exit:num($("tExit").value),lot:num($("tLot").value),pnl:num($("tPnl").value),
     status:document.querySelector('input[name=st]:checked').value,reasons:[...$("tReasons").querySelectorAll("input:checked")].map(i=>i.value),note:$("tNote").value.trim(),pnlManual,updated:new Date().toISOString()};
   if(t.status!=="Open"&&t.pnl==null){toast("Isi P&L atau exit untuk posisi yang sudah ditutup");return}
   put("trades",t);$("dlg").close();toast(editing?"Posisi diperbarui":"Posisi disimpan");
@@ -494,7 +538,10 @@ $("add").addEventListener("click",()=>openForm());
 $("list").addEventListener("click",e=>{
   const card=e.target.closest(".tr");if(!card)return;const t=S.trades.get(card.dataset.id);if(!t)return;
   const q=e.target.closest("[data-q]");
-  if(q){openClose(t,q.dataset.q);return}
+  if(q){const a=q.dataset.q;
+    if(a==="Fill"){put("trades",{...t,pending:false,filledAt:nowLocal(),updated:new Date().toISOString()});toast("Posisi ditandai sudah terisi");return}
+    if(a==="Cancel"){confirmAsk("Batalkan order ini? Order akan dihapus dari jurnal.").then(ok=>{if(ok){del("trades",t.id);toast("Order dibatalkan")}});return}
+    openClose(t,a);return}
   openForm(t);
 });
 let closing=null;
