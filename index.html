@@ -320,7 +320,7 @@ async function startDb(){
   let got=0;const need=3;
   const timer=setTimeout(()=>{if(got<need)setSync("Belum tersambung, mencoba lagi…")},10000);
   const done=()=>{if(++got===need){clearTimeout(timer);setSync("Tersinkron")}};
-  const sub=(col,map)=>{let first=true;db.collection(col).onSnapshot(s=>{map.clear();s.docs.forEach(d=>map.set(d.id,{...d.data(),id:d.id}));if(first&&!s.metadata.fromCache){first=false;done()}render()},e=>{setSync("Sinkron terputus");clearTimeout(timer)})};
+  const sub=(col,map)=>{let first=true;db.collection(col).onSnapshot(s=>{map.clear();s.docs.forEach(d=>map.set(d.id,{...d.data(),id:d.id}));if(first&&!s.metadata.fromCache){first=false;done()}render()},e=>{setSync("Sinkron terputus"+(e?.code?` (${e.code})`:""));clearTimeout(timer);console.warn("sync",e)})};
   sub("trades",S.trades);sub("flows",S.flows);
   let f1=true;db.doc("config/settings").onSnapshot(s=>{if(s.exists)Object.assign(S.cfg,s.data());if(f1&&!s.metadata.fromCache){f1=false;done()}fillSettings();render()},()=>{});
   $("storeNote").textContent=mode==="fb"?"Data tersinkron di Firebase lewat akun Google Anda, jadi sama di PC dan HP. Backup JSON tetap disarankan sesekali.":"Data tersinkron di akun Claude Anda, jadi sama di PC dan HP. Backup JSON tetap disarankan sesekali.";
