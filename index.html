@@ -167,7 +167,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
         <label>Minimal trade untuk ranking<input type="number" id="sMin" min="1" step="1" inputmode="numeric"></label>
       </div>
       <label>Daftar reason (satu per baris)<textarea id="sReasons" rows="8"></textarea></label>
-      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis. Untuk akun Rupiah, P&amp;L dihitung dalam dolar lalu dikali kurs USD → IDR. Pakai kurs yang sama dengan Exness: di MT5 lihat simbol <b>USDIDR</b>, atau hitung dari hasil trade terakhir (P&amp;L Rupiah ÷ P&amp;L dolar). <span id="fxLive"></span> Harga live real-time diambil dari kontrak gold XAUUSDT, bisa beda sedikit dari Exness. Kalau selalu beda, isi Koreksi harga, misalnya −0.5 kalau aplikasi selalu 0.5 lebih tinggi dari MT5.</p>
+      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis. Untuk akun Rupiah, P&amp;L dihitung dalam dolar lalu dikali kurs USD → IDR. Pakai kurs yang sama dengan Exness: di MT5 lihat simbol <b>USDIDR</b>, atau hitung dari hasil trade terakhir (P&amp;L Rupiah ÷ P&amp;L dolar). <span id="fxLive"></span> Harga live real-time diambil dari kontrak gold XAUUSDT lalu otomatis disamakan ke harga spot, jadi bisa beda sedikit dari Exness. Kalau selalu beda, isi Koreksi harga, misalnya −0.5 kalau aplikasi selalu 0.5 lebih tinggi dari MT5.</p>
       <div class="acts"><div><button class="btn pri" type="submit">Simpan pengaturan</button></div></div>
     </form>
     <h2>Backup data</h2>
@@ -363,7 +363,7 @@ async function startFirebase(cfg){
 let pxTimer=null,pushReg=null;
 /* Harga: tick real-time dari Binance XAUUSDT (perp, disesuaikan ke harga spot),
    dengan cadangan harga spot xaus.com tiap 30 detik. */
-let ws=null,wsLast=0,lastBin=null,basis=null,lastSpot=null,lastApply=0,lastPend=0,applyT=null;
+let ws=null,wsLast=0,lastBin=null,basis=(()=>{try{const v=parseFloat(localStorage.getItem("nj-basis"));return isFinite(v)?v:null}catch(e){return null}})(),lastSpot=null,lastApply=0,lastPend=0,applyT=null;
 const marketOpen=()=>{const d=new Date(),day=d.getUTCDay(),h=d.getUTCHours();if(day===6)return false;if(day===0&&h<22)return false;if(day===5&&h>=21)return false;return true};
 const tickFresh=()=>Date.now()-wsLast<20000;
 function applyPx(p,src){
@@ -377,7 +377,7 @@ function applyPx(p,src){
 function startWs(){
   if(ws||!marketOpen()||!("WebSocket" in window))return;
   try{ws=new WebSocket("wss://fstream.binance.com/ws/xauusdt@bookTicker");
-    ws.onmessage=e=>{try{const j=JSON.parse(e.data),b=num(j.b),k=num(j.a);if(b==null||k==null)return;const p=(b+k)/2;wsLast=Date.now();lastBin=p;applyPx(p+(num(S.cfg.pxAdj)||0),"tick")}catch(x){}};
+    ws.onmessage=e=>{try{const j=JSON.parse(e.data),b=num(j.b),k=num(j.a);if(b==null||k==null)return;const p=(b+k)/2;wsLast=Date.now();lastBin=p;if(basis==null&&lastSpot!=null)basis=p-lastSpot;applyPx(p-(basis||0)+(num(S.cfg.pxAdj)||0),"tick")}catch(x){}};
     ws.onclose=()=>{ws=null;setTimeout(startWs,15000)};ws.onerror=()=>{try{ws.close()}catch(x){}};
   }catch(e){ws=null}
 }
@@ -385,7 +385,8 @@ async function pollPx(){
   try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1&currency=IDR",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
     const p=num(j?.spot_usd_oz??j?.xau?.price);if(p==null)throw 0;lastSpot=p;
     const fx=num(j?.fx_rate);if(fx&&fx>1000){liveFx=fx;$("fxLive").textContent=`Kurs pasar saat ini: ${Math.round(fx).toLocaleString("id-ID")}`}
-    if(!tickFresh())applyPx(p+(num(S.cfg.pxAdj)||0),"spot");
+    if(tickFresh()&&lastBin!=null){const b=lastBin-p;basis=basis==null?b:basis*0.85+b*0.15;try{localStorage.setItem("nj-basis",String(basis))}catch(e){}}
+    else applyPx(p+(num(S.cfg.pxAdj)||0),"spot");
   }catch(e){if(!tickFresh()){$("pxNote").textContent="· harga live tidak tersedia";$("pxNote").className="mu"}}
   startWs();
 }
