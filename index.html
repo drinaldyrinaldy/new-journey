@@ -97,7 +97,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 #toast.on{opacity:1}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 @media(max-width:600px){table{font-size:13px}th,td{padding:8px 5px;font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td.n{text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;color:var(--mu)}.stack td:empty{display:none}}
-#potBox .kpi{padding:10px;background:var(--bg)}#potBox b{font-size:17px}
+#potBox .kpi{padding:10px;background:var(--bg)}#potBox b{font-size:16px;overflow-wrap:anywhere}
 </style>
 <script src="config.js" onerror="0"></script>
 <script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
@@ -159,12 +159,14 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
       <div class="f">
         <label>Saldo awal<input type="number" id="sBal" step="0.01" inputmode="decimal"></label>
         <label>Tanggal saldo awal<input type="date" id="sBalDate"></label>
-        <label>Mata uang<input id="sCur" maxlength="4"></label>
+        <label>Mata uang akun<select id="sAcct"><option value="IDR">Rupiah (Rp)</option><option value="USD">Dolar ($)</option></select></label>
+        <label>Sumber kurs<select id="sFxMode"><option value="manual">Manual, sesuai Exness</option><option value="live">Otomatis (kurs pasar)</option></select></label>
+        <label>Kurs USD → IDR (Exness)<input type="number" id="sFx" step="any" inputmode="decimal" placeholder="mis. 16450"></label>
         <label>Ukuran kontrak (oz per 1 lot)<input type="number" id="sCon" step="any" inputmode="decimal"></label>
         <label>Minimal trade untuk ranking<input type="number" id="sMin" min="1" step="1" inputmode="numeric"></label>
       </div>
       <label>Daftar reason (satu per baris)<textarea id="sReasons" rows="8"></textarea></label>
-      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis.</p>
+      <p class="hint">Ukuran kontrak XAUUSD di akun Standard/Pro Exness biasanya 100 oz per lot. Dipakai untuk menghitung P&amp;L otomatis. Untuk akun Rupiah, P&amp;L dihitung dalam dolar lalu dikali kurs USD → IDR. Pakai kurs yang sama dengan Exness: di MT5 lihat simbol <b>USDIDR</b>, atau hitung dari hasil trade terakhir (P&amp;L Rupiah ÷ P&amp;L dolar). <span id="fxLive"></span></p>
       <div class="acts"><div><button class="btn pri" type="submit">Simpan pengaturan</button></div></div>
     </form>
     <h2>Backup data</h2>
@@ -207,7 +209,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
       <label>Stop loss (SL)<input type="number" id="tSL" step="any" inputmode="decimal"></label>
       <label>Take profit (TP)<input type="number" id="tTP" step="any" inputmode="decimal"></label>
     </div>
-    <div id="potBox" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+    <div id="potBox" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px">
       <div class="kpi"><small>Potensi loss (SL)</small><b id="potL" class="dn">–</b></div>
       <div class="kpi"><small>Potensi profit (TP)</small><b id="potP" class="up">–</b></div>
       <div class="kpi"><small>Risk : reward</small><b id="potR">–</b></div>
@@ -250,7 +252,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
       </div>
     </div>
     <div class="f">
-      <label>Jumlah (dari Exness)<input type="number" id="cAmt" step="any" min="0" inputmode="decimal" placeholder="mis. 45.20"></label>
+      <label>Jumlah (dari Exness)<input type="number" id="cAmt" step="any" min="0" inputmode="decimal" placeholder="mis. 750000"></label>
       <label>Harga exit (opsional)<input type="number" id="cExit" step="any" inputmode="decimal"></label>
     </div>
     <p class="hint" style="margin:0">Isi jumlah tanpa tanda minus. Kalau hasilnya Loss, otomatis dicatat sebagai minus.</p>
@@ -277,7 +279,7 @@ input:focus-visible,select:focus-visible,textarea:focus-visible,button:focus-vis
 <script>
 {
 const DEF_REASONS=["FVG","IFVG","Golden ratio","OB","Breaker Block","Key level","s1dst/r1dst","Divergence"];
-const S={trades:new Map(),flows:new Map(),cfg:{balance:0,balDate:"",cur:"$",contract:100,minN:3,reasons:DEF_REASONS.slice()}};
+const S={trades:new Map(),flows:new Map(),cfg:{balance:0,balDate:"",acct:"IDR",fx:16500,fxMode:"manual",contract:100,minN:3,reasons:DEF_REASONS.slice()}};
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const num=v=>{const n=parseFloat(v);return isFinite(n)?n:null};
@@ -286,7 +288,10 @@ const nowLocal=()=>{const d=new Date();return `${d.getFullYear()}-${pad(d.getMon
 const today=()=>nowLocal().slice(0,10);
 const BULAN=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
 const monLabel=m=>{const[y,mm]=m.split("-");return `${BULAN[+mm-1]} ${y}`};
-const fmt=(n,sign)=>{if(n==null||!isFinite(n))return "–";const s=Math.abs(n).toLocaleString("id-ID",{minimumFractionDigits:2,maximumFractionDigits:2});return (n<0?"−":sign&&n>0?"+":"")+S.cfg.cur+s};
+const isIDR=()=>(S.cfg.acct||"IDR")==="IDR";
+let liveFx=null;const fxRate=()=>(S.cfg.fxMode==="live"&&liveFx)||num(S.cfg.fx)||16500;
+const conv=usd=>usd==null?null:isIDR()?usd*fxRate():usd;
+const fmt=(n,sign)=>{if(n==null||!isFinite(n))return "–";const d=isIDR()?0:2;const s=Math.abs(n).toLocaleString("id-ID",{minimumFractionDigits:d,maximumFractionDigits:d});return (n<0?"−":sign&&n>0?"+":"")+(isIDR()?"Rp":"$")+s};
 const pct=(n,sign)=>n==null||!isFinite(n)?"–":(n<0?"−":sign&&n>0?"+":"")+Math.abs(n).toLocaleString("id-ID",{maximumFractionDigits:1})+"%";
 const cls=n=>n>0?"up":n<0?"dn":"mu";
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
@@ -356,8 +361,9 @@ async function startFirebase(cfg){
 /* ---------- live XAU price (hanya versi hosting sendiri) ---------- */
 let pxTimer=null,pushReg=null;
 async function pollPx(){
-  try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
-    const p=num(j?.xau?.price??j?.spot_usd_oz);if(p==null)throw 0;
+  try{const r=await fetch("https://xaus.com/api/v1/spot?compact=1&currency=IDR",{cache:"no-store"});if(!r.ok)throw r.status;const j=await r.json();
+    const p=num(j?.spot_usd_oz??j?.xau?.price);if(p==null)throw 0;
+    const fx=num(j?.fx_rate);if(fx&&fx>1000){liveFx=fx;$("fxLive").textContent=`Kurs pasar saat ini: ${Math.round(fx).toLocaleString("id-ID")}`}
     if(document.activeElement!==$("curPx")){$("curPx").value=p.toFixed(2);try{localStorage.setItem("nj-px",$("curPx").value)}catch(e){}renderJurnal()}
     checkPending(p);
     const d=new Date();$("pxNote").textContent=`· live ${pad(d.getHours())}:${pad(d.getMinutes())}`;$("pxNote").className="up";
@@ -422,9 +428,9 @@ function equitySeries(){
 /* ---------- render ---------- */
 function kpiHtml(items){return items.map(([k,v,c])=>`<div class="kpi"><small>${k}</small><b class="${c||""}">${v}</b></div>`).join("")}
 function render(){renderJurnal();renderReason();renderBulanan()}
-const pot=(t,lvl)=>{const e=num(t.entry),l=num(t.lot),x=num(lvl);if(e==null||l==null||x==null)return null;return (x-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1)};
+const pot=(t,lvl)=>{const e=num(t.entry),l=num(t.lot),x=num(lvl);if(e==null||l==null||x==null)return null;return conv((x-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1))};
 const rr=(pl,pp)=>pl!=null&&pp!=null&&pl<0?"1 : "+(pp/-pl).toLocaleString("id-ID",{maximumFractionDigits:2}):"–";
-const floatPnl=t=>{const px=num($("curPx").value),e=num(t.entry),l=num(t.lot);if(px==null||e==null||l==null||t.status!=="Open"||t.pending)return null;return (px-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1)};
+const floatPnl=t=>{const px=num($("curPx").value),e=num(t.entry),l=num(t.lot);if(px==null||e==null||l==null||t.status!=="Open"||t.pending)return null;return conv((px-e)*l*(num(S.cfg.contract)||100)*(t.side==="Sell"?-1:1))};
 function renderJurnal(){
   const all=sortedTrades(),st=stats(all);
   const fl=all.map(floatPnl).filter(v=>v!=null),fsum=fl.reduce((a,b)=>a+b,0);
@@ -540,7 +546,7 @@ function autoPnl(){
   if(pnlManual)return;
   const e=num($("tEntry").value),x=num($("tExit").value),l=num($("tLot").value),c=num(S.cfg.contract)||100;
   if(e==null||x==null||l==null)return;
-  const p=(x-e)*l*c*($("tSell").checked?-1:1);$("tPnl").value=Math.round(p*100)/100;autoStatus();
+  const p=conv((x-e)*l*c*($("tSell").checked?-1:1));$("tPnl").value=isIDR()?Math.round(p):Math.round(p*100)/100;autoStatus();
 }
 function autoStatus(){const p=num($("tPnl").value);if(p==null||!$("sO").checked)return;(p>0?$("sP"):p<0?$("sL"):$("sB")).checked=true}
 ["tEntry","tExit","tLot"].forEach(i=>$(i).addEventListener("input",autoPnl));
@@ -598,12 +604,12 @@ $("flows").addEventListener("click",async e=>{const b=e.target.closest("[data-fd
 /* ---------- settings ---------- */
 function fillSettings(){
   if(document.activeElement?.closest("#setForm"))return;
-  $("sBal").value=S.cfg.balance??"";$("sBalDate").value=S.cfg.balDate||"";$("sCur").value=S.cfg.cur||"$";$("sCon").value=S.cfg.contract??100;$("sMin").value=S.cfg.minN??3;$("sReasons").value=(S.cfg.reasons||[]).join("\n");
+  $("sBal").value=S.cfg.balance??"";$("sBalDate").value=S.cfg.balDate||"";$("sAcct").value=S.cfg.acct||"IDR";$("sFx").value=S.cfg.fx??16500;$("sFxMode").value=S.cfg.fxMode||"manual";$("sCon").value=S.cfg.contract??100;$("sMin").value=S.cfg.minN??3;$("sReasons").value=(S.cfg.reasons||[]).join("\n");
 }
 $("setForm").addEventListener("submit",e=>{
   e.preventDefault();
   const rs=$("sReasons").value.split("\n").map(s=>s.trim()).filter(Boolean);
-  Object.assign(S.cfg,{balance:num($("sBal").value)||0,balDate:$("sBalDate").value,cur:$("sCur").value.trim()||"$",contract:num($("sCon").value)||100,minN:Math.max(1,parseInt($("sMin").value)||3),reasons:rs.length?[...new Set(rs)]:DEF_REASONS.slice()});
+  Object.assign(S.cfg,{balance:num($("sBal").value)||0,balDate:$("sBalDate").value,acct:$("sAcct").value,fx:num($("sFx").value)||S.cfg.fx||16500,fxMode:$("sFxMode").value,contract:num($("sCon").value)||100,minN:Math.max(1,parseInt($("sMin").value)||3),reasons:rs.length?[...new Set(rs)]:DEF_REASONS.slice()});
   document.activeElement?.blur();saveCfg();fillSettings();toast("Pengaturan disimpan");
 });
 
