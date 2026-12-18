@@ -647,7 +647,7 @@ if(window.FB_CONFIG?.apiKey){
   setSync("Menyambungkan…");$("pxNote").innerHTML='· harga live hanya di <a href="https://drinaldyrinaldy.github.io/new-journey/" style="color:var(--ac)">versi github.io</a>';
   window.claude.use("db").then(d=>{if(d){db=d;startDb()}else startLocal()}).catch(startLocal);
 }else startLocal();
-if("serviceWorker" in navigator&&!window.claude&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js").catch(()=>{})}
+if("serviceWorker" in navigator&&!window.claude&&location.protocol==="https:"){navigator.serviceWorker.register("sw.js",{updateViaCache:"none"}).catch(()=>{})}
 }
 </script>
 </body>
