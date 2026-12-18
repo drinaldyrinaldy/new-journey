@@ -458,7 +458,7 @@ function renderJurnal(){
   document.title=fl.length?`${fsum>0?"▲":fsum<0?"▼":"•"} ${fmt(fsum,1)} · New Journey`:"New Journey";
   const flowsNet=[...S.flows.values()].reduce((a,f)=>a+(f.type==="Withdraw"?-1:1)*(num(f.amount)||0),0);
   const base=(num(S.cfg.balance)||0)+flowsNet;
-  $("kpis").innerHTML=kpiHtml([["Saldo",fmt(base+st.pnl)],["Total P&L",fmt(st.pnl,1),cls(st.pnl)],["Win rate",pct(st.wr)],["Posisi",`${st.n} <span class="mu" style="font-size:14px;font-weight:400">· ${st.o} open</span>`],...(fl.length?[["Floating P&L",fmt(fsum,1),cls(fsum)]]:[])]);
+  $("kpis").innerHTML=kpiHtml([["Equity (saldo + floating)",fmt(base+st.pnl+fsum),fl.length?cls(fsum):""],["Saldo",fmt(base+st.pnl)],["Total P&L",fmt(st.pnl,1),cls(st.pnl)],["Win rate",pct(st.wr)],["Posisi",`${st.n} <span class="mu" style="font-size:14px;font-weight:400">· ${st.o} open</span>`],...(fl.length?[["Floating P&L",fmt(fsum,1),cls(fsum)]]:[])]);
   const months=[...new Set(all.map(t=>(t.time||"").slice(0,7)).filter(Boolean))];
   const fm=$("fMonth"),cur=fm.value;
   fm.innerHTML=`<option value="">Semua bulan</option>`+months.map(m=>`<option value="${esc(m)}">${esc(monLabel(m))}</option>`).join("");
