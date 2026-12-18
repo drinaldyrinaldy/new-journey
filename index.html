@@ -371,7 +371,7 @@ function applyPx(p,src){
   const go=()=>{lastApply=Date.now();applyT=null;
     if(document.activeElement!==$("curPx")){$("curPx").value=p.toFixed(2);try{localStorage.setItem("nj-px",$("curPx").value)}catch(e){}renderJurnal()}
     const d=new Date();$("pxNote").textContent=src==="tick"?`· live real-time ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`:`· live ${pad(d.getHours())}:${pad(d.getMinutes())} (per menit)`;$("pxNote").className="up";
-    if(Date.now()-lastPend>3000){lastPend=Date.now();checkPending(p)}};
+    if(Date.now()-lastPend>3000){lastPend=Date.now();checkPending(p).then(()=>checkSlTp(p))}};
   clearTimeout(applyT);const wait=1000-(Date.now()-lastApply);if(wait<=0)go();else applyT=setTimeout(go,wait);
 }
 function startWs(){
@@ -405,6 +405,26 @@ async function checkPending(px){
     const hit=touched(t,px)||intra.pts.some(q=>q.t>=since&&touched(t,num(q.p)));
     if(hit){filling.add(t.id);await put("trades",{...t,pending:false,filledAt:nowLocal(),updated:new Date().toISOString()});filling.delete(t.id);
       const msg=`${t.side} ${t.lot} lot @ ${t.entry} sudah tersentuh. Posisi sekarang live.`;toast(msg);notify("Pending order jadi live",msg,"fill-"+t.id)}
+  }
+}
+/* ---------- auto close saat harga menyentuh SL atau TP ---------- */
+const slHit=(t,px)=>{const l=num(t.sl);return l!=null&&px!=null&&(t.side==="Sell"?px>=l:px<=l)};
+const tpHit=(t,px)=>{const l=num(t.tp);return l!=null&&px!=null&&(t.side==="Sell"?px<=l:px>=l)};
+const openedMs=t=>{if(t.filledAt){const v=Date.parse(t.filledAt);if(isFinite(v))return v}const v=Date.parse(t.time||"");return isFinite(v)?v:Date.now()};
+async function checkSlTp(px){
+  const list=[...S.trades.values()].filter(t=>t.status==="Open"&&!t.pending&&(num(t.sl)!=null||num(t.tp)!=null)&&!filling.has(t.id));if(!list.length)return;
+  await loadIntra();
+  for(const t of list){
+    const since=openedMs(t)/1000;let by=null;
+    if(slHit(t,px))by="SL";else if(tpHit(t,px))by="TP";
+    else for(const q of intra.pts){if(q.t<since)continue;const p=num(q.p);if(slHit(t,p)){by="SL";break}if(tpHit(t,p)){by="TP";break}}
+    if(!by)continue;
+    const lvl=num(by==="SL"?t.sl:t.tp),raw=pot(t,lvl),pnl=raw==null?0:isIDR()?Math.round(raw):Math.round(raw*100)/100;
+    const status=pnl>0?"Profit":pnl<0?"Loss":"BE";
+    filling.add(t.id);
+    await put("trades",{...t,status,pnl,exit:lvl,closedBy:by,closedAt:nowLocal(),pnlManual:false,updated:new Date().toISOString()});
+    filling.delete(t.id);
+    const msg=`${t.side} ${t.lot} lot @ ${t.entry} kena ${by} di ${lvl}: ${fmt(pnl,1)}`;toast(msg);notify(`Posisi close kena ${by}`,msg,"close-"+t.id);
   }
 }
 /* ---------- notifikasi ---------- */
@@ -469,7 +489,7 @@ function renderJurnal(){
     const p=num(t.pnl),fp=floatPnl(t),d=t.time?new Date(t.time):null;
     const ds=d&&!isNaN(d)?`${pad(d.getDate())} ${BULAN[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`:"";
     return `<div class="tr" tabindex="0" data-id="${esc(t.id)}">
-      <div class="l1"><span class="side ${t.side==="Sell"?"Sell":"Buy"}">${esc(t.side)}</span><span>${esc(t.lot)} lot</span>${t.pending&&t.status==="Open"?`<span class="pill p-Pending">Pending</span>`:`<span class="pill p-${esc(t.status||"Open")}">${esc(t.status||"Open")}</span>`}</div>
+      <div class="l1"><span class="side ${t.side==="Sell"?"Sell":"Buy"}">${esc(t.side)}</span><span>${esc(t.lot)} lot</span>${t.pending&&t.status==="Open"?`<span class="pill p-Pending">Pending</span>`:`<span class="pill p-${esc(t.status||"Open")}">${esc(t.status||"Open")}${t.closedBy?` · ${esc(t.closedBy)}`:""}</span>`}</div>
       <div class="pnl ${t.status==="Open"?"mu":cls(p)}">${t.status==="Open"?(t.pending?`<span class="hint" style="font-weight:400">menunggu ${esc(t.entry)}</span>`:fp!=null?`<span class="${cls(fp)}">${fmt(fp,1)}</span><div class="hint" style="font-weight:400">floating</div>`:"–"):fmt(p,1)}</div>
       <div class="meta">${esc(ds)}</div><div class="meta" style="text-align:right">${esc(t.entry)} → ${t.exit!=null&&t.exit!==""?esc(t.exit):"…"}</div>
       ${t.sl!=null||t.tp!=null?(()=>{const pl=pot(t,t.sl),pp=pot(t,t.tp);return `<div class="meta">${t.sl!=null?`SL ${esc(t.sl)}`:""}${t.sl!=null&&t.tp!=null?" · ":""}${t.tp!=null?`TP ${esc(t.tp)}`:""}</div><div class="meta" style="text-align:right">${pl!=null?`<span class="dn">${fmt(pl,1)}</span>`:""}${pl!=null&&pp!=null?" / ":""}${pp!=null?`<span class="up">${fmt(pp,1)}</span>`:""}${pl!=null&&pp!=null?` · ${rr(pl,pp)}`:""}</div>`})():""}
