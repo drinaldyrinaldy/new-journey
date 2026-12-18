@@ -10,4 +10,4 @@ window.FB_CONFIG = {
 };
 
 // Kunci publik Web Push (Project settings > Cloud Messaging > Web Push certificates).
-window.FB_VAPID = "";
+window.FB_VAPID = "BGHCobspiS2n2I4NA-r-K-WlJ1xNSU1wD_gBv9CjH13aReRIm251AEP8kyuQv-8k-F72sZLehHf8xtcN4PSRyiQ";
